@@ -1,108 +1,105 @@
-# Distributed Job Events Notifier
+# 📣 Distributed Job Events Notifier
 
-> **🚀 NEW USER? START HERE:** Read [`START_HERE.md`](START_HERE.md) for complete setup instructions!  
-> **📋 CHECKLIST:** Follow [`QUICK_START_CHECKLIST.md`](QUICK_START_CHECKLIST.md) step-by-step.
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![RabbitMQ](https://img.shields.io/badge/RabbitMQ-Topic%20Exchange-FF6600?logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
+[![AWS](https://img.shields.io/badge/AWS-DynamoDB%20%7C%20S3%20%7C%20SNS-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-EKS-326CE5?logo=kubernetes&logoColor=white)](https://kubernetes.io/)
+
+A production-grade distributed **publish/subscribe notification system** built for **COEN 317 – Distributed Systems**. It puts real distributed systems concepts to work on a running microservices platform: a Membership & Coordination Protocol (MCP), the Gossip Protocol, Bully Leader Election, Publisher-Side Filtering, Popularity-Based Routing, and Lamport Logical Clocks.
+
+Event organizers, companies, and career centers publish events (hackathons, jobs, career fairs, workshops); students and professionals receive **real-time notifications** over WebSocket, email, and SMS.
+
+> **New here?** Start with the [Setup Guide](SETUP_GUIDE.md), then follow the [Quick Start Checklist](QUICK_START_CHECKLIST.md) step by step.
 
 ---
 
-A production-grade distributed publish/subscribe notification system built for **COEN 317 – Distributed Systems** course, demonstrating real-world distributed systems concepts including Membership & Coordination Protocol (MCP), Gossip Protocol, Bully Leader Election, Publisher-Side Filtering, Popularity-Based Routing, and **Lamport Logical Clocks**.
+## 📑 Table of Contents
 
-## 🎯 Project Overview
+- [Key Features](#-key-features)
+- [Architecture](#-architecture)
+- [Distributed Systems Concepts](#-distributed-systems-concepts)
+- [Technology Stack](#-technology-stack)
+- [Prerequisites](#-prerequisites)
+- [Getting Started](#-getting-started)
+- [API Documentation](#-api-documentation)
+- [Testing](#-testing)
+- [Distributed Systems Properties](#-distributed-systems-properties-addressed)
+- [Project Structure](#-project-structure)
+- [Documentation](#-documentation)
+- [Contributing](#-contributing)
+- [License](#-license)
 
-This system enables event organizers, companies, and career centers to publish events (hackathons, jobs, career fairs, workshops) while students and professionals receive real-time notifications through multiple channels (web, email, SMS).
+## ✨ Key Features
 
-### Key Features
-
-- **Distributed Architecture**: Microservices-based system with event-driven communication
-- **3 Core Distributed Algorithms**: Gossip Protocol, Bully Leader Election, Lamport Timestamps ✨
-- **Multiple Notification Channels**: In-app, email (via AWS SNS), and SMS
-- **Intelligent Filtering**: Publisher-side filtering reduces network overhead
-- **Priority-Based Routing**: Popular topics receive higher priority
-- **Fault Tolerant**: Leader election, gossip protocol, and failure detection
-- **Cloud-Native**: Designed for AWS EKS (Kubernetes) with real AWS services integration
-
-### ✨ What's New (November 2025)
-
-- **Lamport Logical Clocks**: Added distributed timestamp ordering for causal consistency
-- **Complete Setup Guides**: Step-by-step instructions for first-time AWS users
-- **Comprehensive Testing**: 45+ unit tests covering all distributed algorithms
-- **Algorithm Documentation**: Detailed design docs with examples and scenarios
+- **Microservices architecture** — seven independently deployable services with event-driven communication
+- **Five distributed algorithms** — MCP, Gossip Protocol, Bully Leader Election, Publisher-Side Filtering, and Lamport Logical Clocks
+- **Real-time delivery** — in-app notifications over WebSocket, plus email and SMS via AWS SNS
+- **3-node replicas** — the Publisher and Dispatcher services each run three replicas coordinated by leader election
+- **Intelligent filtering** — publisher-side filtering trims network traffic before messages reach the broker
+- **Priority routing** — popularity tracking pushes high-demand topics to the front of the queue
+- **Fault tolerant** — automatic re-election, gossip-based state recovery, and failure detection
+- **Cloud-native** — containerized for Docker Compose locally and AWS EKS (Kubernetes) in production
 
 ## 🏗️ Architecture
 
 ### High-Level Architecture
 
+```mermaid
+flowchart TB
+    UI["🌐 React Frontend<br/>:3000 → nginx :80"]
+    GW["🚪 API Gateway<br/>:5000 · JWT auth & routing"]
+
+    subgraph Pub["Publisher Service ×3 · leader election"]
+        P1[":5003"]
+        P2[":5013"]
+        P3[":5023"]
+    end
+
+    subgraph Disp["Notification Dispatcher ×3 · leader election + gossip"]
+        D1[":5004"]
+        D2[":5014"]
+        D3[":5024"]
+    end
+
+    AUTH["🔐 Auth Service<br/>:5001"]
+    SUB["🔔 Subscription Service<br/>:5002"]
+    GOSSIP["🗣️ Gossip Agent<br/>:5006 · MCP membership"]
+    MQ(["🐇 RabbitMQ<br/>events.topic exchange"])
+    REDIS[("⚡ Redis<br/>notification cache")]
+    AWS["☁️ AWS · DynamoDB · S3 · SNS"]
+
+    UI -->|REST| GW
+    UI <-->|WebSocket| Disp
+    GW --> AUTH
+    GW --> SUB
+    GW --> Pub
+    GW --> Disp
+    Pub -->|publish| MQ
+    MQ -->|consume| Disp
+    Disp --> REDIS
+    Pub <-->|gossip / MCP| GOSSIP
+    Disp <-->|gossip / MCP| GOSSIP
+    AUTH --> AWS
+    SUB --> AWS
+    Pub --> AWS
+    Disp --> AWS
 ```
-┌─────────────┐
-│   Frontend  │ (React Web App)
-│   (Port 80) │
-└──────┬──────┘
-       │
-       ▼
-┌──────────────────┐
-│  API Gateway     │ (Single Entry Point, JWT Auth)
-│   (Port 5000)    │
-└────────┬─────────┘
-         │
-    ┌────┴────┬────────────┬──────────────┐
-    │         │            │              │
-    ▼         ▼            ▼              ▼
-┌────────┐ ┌──────┐ ┌──────────┐ ┌──────────────┐
-│  Auth  │ │ Sub  │ │Publisher │ │Notification  │
-│Service │ │Service│ │ Service  │ │  Dispatcher  │
-│ :5001  │ │ :5002 │ │  :5003   │ │    :5004     │
-└────────┘ └──────┘ └─────┬────┘ └───────┬──────┘
-                          │               │
-                          └───► RabbitMQ ◄┘
-                                Topic Exchange
-                                  │
-                          ┌───────┴────────┐
-                          │  Gossip Agent  │
-                          │    (:5006)     │
-                          │  MCP & Gossip  │
-                          └────────────────┘
 
-┌─────────────────────────────────────────────┐
-│         AWS Services                         │
-│  • DynamoDB (Users, Events, Subscriptions)  │
-│  • S3 (Event Media Storage)                 │
-│  • SNS (Email/SMS Notifications)            │
-└─────────────────────────────────────────────┘
-```
+### Services
 
-### Microservices
+| Service | Port(s) | Replicas | Responsibilities |
+| --- | --- | --- | --- |
+| **API Gateway** | 5000 | 1 | Single public entry point, JWT auth, routing to internal services |
+| **Auth Service** | 5001 | 1 | Registration, login, JWT issuance, user storage in DynamoDB |
+| **Subscription Service** | 5002 | 1 | Topic subscriptions, wildcard matching (`*`, `#`), channel preferences |
+| **Publisher Service** | 5003 / 5013 / 5023 | 3 | Event CRUD, **publisher-side filtering**, S3 media, publishes to RabbitMQ; leader-elected |
+| **Notification Dispatcher** | 5004 / 5014 / 5024 | 3 | Consumes from RabbitMQ, **WebSocket** push + email/SMS, Redis cache, **Bully leader election** |
+| **Gossip Agent** | 5006 | 1 | **Gossip protocol** + **MCP** membership and state dissemination |
+| **Frontend (Web)** | 3000 → 80 | 1 | React SPA served by nginx |
 
-1. **API Gateway** (Port 5000)
-   - Single public entry point
-   - JWT authentication & authorization
-   - Request routing to internal services
-
-2. **Auth Service** (Port 5001)
-   - User registration & login
-   - JWT token generation
-   - DynamoDB integration for user storage
-
-3. **Subscription Service** (Port 5002)
-   - Manage user topic subscriptions
-   - Support for wildcards (*, #)
-   - Channel preferences (app, email, SMS)
-
-4. **Publisher Service** (Port 5003)
-   - Event CRUD operations
-   - **Publisher-side filtering** (key optimization)
-   - Publishes to RabbitMQ topic exchange
-   - S3 integration for event media
-
-5. **Notification Dispatcher** (Port 5004)
-   - Consumes from RabbitMQ
-   - Sends notifications via multiple channels
-   - **Bully leader election** for coordination
-   - Leader performs cleanup & aggregation tasks
-
-6. **Gossip Agent** (Port 5006)
-   - **Gossip protocol implementation**
-   - **MCP (Membership & Coordination Protocol)**
-   - State dissemination across cluster
+Backing services: **RabbitMQ** (`events.topic` exchange, management UI on 15672) and **Redis** (notification cache).
 
 ## 🔧 Distributed Systems Concepts
 
@@ -155,6 +152,15 @@ Key distributed systems optimization:
 - Assigns priority: low/medium/high
 - High-priority notifications processed first
 - Periodically persisted to DynamoDB by leader
+
+### 6. Lamport Logical Clocks
+
+**Location**: `backend/libs/timestamps/__init__.py`
+
+- Assigns a monotonically increasing logical timestamp to every event
+- Establishes a causal ordering of events across nodes without synchronized wall clocks
+- Increments on local events and takes `max(local, received) + 1` on message receipt
+- Keeps event ordering consistent even under network delay or clock skew
 
 ## 🛠️ Technology Stack
 
@@ -252,7 +258,7 @@ EVENT_MEDIA_BUCKET=your-s3-bucket-name
 NOTIFICATIONS_SNS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789:notifications
 ```
 
-Start all services:
+Start all services (spins up the full 3-node topology — Redis, RabbitMQ, and 3 replicas each of the Publisher and Dispatcher services):
 
 ```bash
 cd deployment/docker
@@ -262,7 +268,8 @@ docker-compose up --build
 Access the application:
 - **Frontend**: http://localhost:3000
 - **API Gateway**: http://localhost:5000
-- **RabbitMQ Management**: http://localhost:15672 (guest/guest)
+- **WebSocket (notifications)**: ws://localhost:5004/ws/notifications
+- **RabbitMQ Management**: http://localhost:15672 (guest / guest)
 
 ### 4. Production Deployment on Kubernetes
 
@@ -452,61 +459,63 @@ curl http://localhost:5004/election/status
 distributed-job-events-notifier/
 ├── backend/
 │   ├── libs/
-│   │   ├── mcp/              # Membership & Coordination Protocol
-│   │   ├── gossip/           # Gossip protocol
-│   │   ├── leader_election/  # Bully algorithm
-│   │   ├── filtering/        # Publisher-side filtering
-│   │   └── popularity/       # Popularity tracking
+│   │   ├── mcp/               # Membership & Coordination Protocol
+│   │   ├── gossip/            # Gossip protocol
+│   │   ├── leader_election/   # Bully algorithm
+│   │   ├── filtering/         # Publisher-side filtering
+│   │   ├── popularity/        # Popularity tracking
+│   │   └── timestamps/        # Lamport logical clocks
 │   ├── api_gateway/
 │   ├── auth_service/
 │   ├── subscription_service/
 │   ├── publisher_service/
-│   ├── notification_dispatcher/
+│   ├── notification_dispatcher/   # includes websocket_manager.py
 │   ├── gossip_agent/
+│   ├── tests/                 # Unit tests for all algorithms
 │   └── requirements.txt
 ├── frontend/
-│   └── web/                  # React application
+│   └── web/                   # React application
 ├── deployment/
 │   ├── docker/
 │   │   └── docker-compose.yml
-│   └── k8s/                  # Kubernetes manifests
-│       ├── namespace.yaml
-│       ├── configmap.yaml
-│       ├── secrets.yaml
-│       ├── *.yaml            # Service deployments
-│       └── README.md
+│   ├── k8s/                   # Kubernetes manifests
+│   └── monitoring/            # Prometheus + Grafana
+├── postman/                   # API collection
+├── scripts/                   # Seed data & feature tests
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   └── DESIGN.md
 └── README.md
 ```
 
+## 📖 Documentation
+
+| Document | Description |
+| --- | --- |
+| [SETUP_GUIDE.md](SETUP_GUIDE.md) | Full setup instructions for first-time AWS users |
+| [QUICK_START_CHECKLIST.md](QUICK_START_CHECKLIST.md) | Step-by-step launch checklist |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System architecture deep dive |
+| [docs/DESIGN.md](docs/DESIGN.md) | Design decisions and algorithm details |
+| [3_NODE_DISTRIBUTED_IMPLEMENTATION.md](3_NODE_DISTRIBUTED_IMPLEMENTATION.md) | 3-node replica architecture |
+| [ROLES_AND_ARCHITECTURE_EXPLAINED.md](ROLES_AND_ARCHITECTURE_EXPLAINED.md) | Roles and service responsibilities |
+| [PUSH_NOTIFICATIONS_SETUP.md](PUSH_NOTIFICATIONS_SETUP.md) | Real-time push notification setup |
+| [deployment/k8s/README.md](deployment/k8s/README.md) | Kubernetes deployment guide |
+| [deployment/monitoring/README.md](deployment/monitoring/README.md) | Prometheus & Grafana monitoring |
+
 ## 🤝 Contributing
 
-This is a university project. For academic integrity, please do not copy directly. Use it as a reference for understanding distributed systems concepts.
+This is a university project. For academic integrity, please do not copy directly — use it as a reference for understanding distributed systems concepts.
 
 ## 📝 License
 
-This project is for educational purposes as part of COEN 317 - Distributed Systems course.
-
-## 👥 Authors
-
-- **Your Name** - COEN 317 Student
+Released for educational purposes as part of the COEN 317 – Distributed Systems course.
 
 ## 🙏 Acknowledgments
 
-- COEN 317 - Distributed Systems course materials
-- AWS Documentation
-- Flask and React communities
-- RabbitMQ tutorials
-
-## 📞 Support
-
-For questions or issues:
-- Create an issue in the repository
-- Contact: your.email@example.com
+- COEN 317 – Distributed Systems course materials
+- AWS, Flask, React, and RabbitMQ documentation and communities
 
 ---
 
-**Built with ❤️ for COEN 317 - Distributed Systems**
+**Built for COEN 317 – Distributed Systems**
 
